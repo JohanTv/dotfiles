@@ -45,6 +45,7 @@ presenter.LaunchTUI(ctx, result)
   - `json/`, `plain/`: Renderizadores headless deterministas para tuberías y LLMs.
   - `tui/`: Bucle reactivo Bubble Tea v2 con comandos asíncronos (`tea.Cmd`).
 - `internal/bootstrap/`: Inyección de dependencias manual (`container.go`, arranque <5ms).
+- `tests/architecture_test.go`: Guardián de frontera hexagonal y cortafuegos de terminal por AST (<10ms, stdlib pura).
 
 ---
 
