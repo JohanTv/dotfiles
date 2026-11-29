@@ -5,3 +5,4 @@ brew "sd"          # core.md
 brew "lazygit"     # alias lzg
 brew "lazydocker"  # alias lzd
 brew "zellij"      # alias zj
+brew "go"          # compila Allostasis (make sync-skills)
