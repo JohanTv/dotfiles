@@ -1,8 +1,15 @@
 # Perfiles de Agentes de IA (Claude Code y Antigravity CLI / agy).
 #
-# 1. Claude Code: `work` vive en ~/.claude; el resto en ~/.claude-<nombre>.
-#    - AÍSLA: Login, historial y memoria independientes por perfil.
-#    - COMPARTE: CLAUDE.md, settings.json, keybindings.json, skills y plugins.
+# Tanto Claude Code como Antigravity CLI operan bajo el modelo de
+# POOL DE CUOTAS / ROTACIÓN TRANSPARENTE:
+#
+# 1. Claude Code: `work` vive en ~/.claude; perfiles alternos en ~/.claude-<nombre>.
+#    - AÍSLA: Únicamente las credenciales de login (.credentials.json) y estado de cuenta (.claude.json).
+#    - COMPARTE: Todo el contexto de trabajo: sesiones activas por proyecto (projects/),
+#                historial global (history.jsonl), snapshots de shell, memoria,
+#                CLAUDE.md, settings.json, keybindings.json, skills y plugins.
+#    - Permite saltar de cuenta con `claude-<nombre>` y reanudar exactamente la misma
+#      conversación en cualquier repositorio cuando se agotan los límites de 5h.
 #    - Cada perfil expone `claude-<nombre>`; `claude-new <nombre>` crea uno nuevo.
 #
 # 2. Antigravity CLI (agy): cada perfil es un HOME falso en ~/.agy-<nombre> enfocado en rotación/pool de cuotas:
@@ -11,8 +18,22 @@
 #                poder reanudar sesiones sin interrupciones entre cuentas.
 #    - Cada perfil expone `agy-<nombre>`; `agy-new <nombre>` crea uno nuevo.
 
-# Se comparte desde ~/.claude (enlaces); login, historial y memoria quedan por perfil.
-_CLAUDE_SHARED=(CLAUDE.md settings.json keybindings.json skills plugins)
+# Se comparte desde ~/.claude (enlaces); solo se aíslan credenciales y telemetría de usuario.
+_CLAUDE_SHARED=(
+  CLAUDE.md
+  settings.json
+  keybindings.json
+  skills
+  plugins
+  projects
+  sessions
+  session-env
+  history.jsonl
+  file-history
+  paste-cache
+  cache
+  shell-snapshots
+)
 
 _claude_profile_define() {
   local dir=~/.claude-$1
@@ -25,11 +46,16 @@ claude-new() {
   local dir=~/.claude-$1 f
   [[ -e $dir ]] && { echo "ya existe: $dir"; return 1 }
   mkdir -p $dir
+
+  # Asegurar existencia de recursos compartidos en ~/.claude antes de enlazar
+  mkdir -p ~/.claude/projects ~/.claude/sessions ~/.claude/session-env ~/.claude/file-history ~/.claude/paste-cache ~/.claude/cache ~/.claude/shell-snapshots
+  [[ -f ~/.claude/history.jsonl ]] || touch ~/.claude/history.jsonl
+
   for f in $_CLAUDE_SHARED; do
     [[ -e ~/.claude/$f ]] && ln -s ~/.claude/$f $dir/$f
   done
   _claude_profile_define $1
-  echo "listo: claude-$1 (primera vez: /login)"
+  echo "listo: claude-$1 (pool de cuotas activo: ejecuta 'claude-$1 /login' para autenticar la cuenta)"
 }
 
 _claude_profile_define work
