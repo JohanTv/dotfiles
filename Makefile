@@ -19,7 +19,7 @@ ALLOSTASIS_CACHE ?= $(HOME)/.cache/dotfiles/build/allostasis
 
 .PHONY: all work personal compile-rules link-rules sync-skills sync-binaries update-allostasis doctor check install tools help
 
-all: compile-rules link-rules sync-skills sync-binaries
+all: compile-rules link-rules sync-binaries sync-skills
 	@echo "✔ Dotfiles sincronizados con perfil activo: [$(PROFILE)] (WSL: $(IS_WSL))"
 
 work:
@@ -76,13 +76,8 @@ sync-skills:
 			fi \
 		done \
 	fi
-	@# 3. Enlazar skills de trabajo si perfil es work
+	@# 3. Enlazar skills de trabajo si perfil es work; en otro perfil se retira la de alo
 	@if [ "$(PROFILE)" = "work" ]; then \
-		if ! command -v alo >/dev/null 2>&1; then \
-			$(MAKE) update-allostasis; \
-		else \
-			alo skill install >/dev/null 2>&1 || true; \
-		fi; \
 		for d in $(DOTFILES_DIR)/agents/skills/work/*; do \
 			if [ -d "$$d" ]; then \
 				base=$$(basename "$$d"); \
@@ -94,10 +89,11 @@ sync-skills:
 			fi \
 		done \
 	else \
-		rm -rf "$$HOME/.agents/skills/alo" "$$HOME/.claude/skills/alo" 2>/dev/null || true; \
+		rm -rf "$$HOME/.agents/skills/alo" "$$HOME/.claude/skills/alo"; \
+		if [ -L "$$HOME/Code/.agents/skills/alo" ]; then rm "$$HOME/Code/.agents/skills/alo"; fi; \
 	fi
 	@# 4. Poda segura: limpiar symlinks obsoletos o inactivos que apunten a dotfiles
-	@for dir in "$$HOME/.agents/skills" "$$HOME/.claude/skills"; do \
+	@for dir in "$$HOME/.agents/skills" "$$HOME/.claude/skills" "$$HOME/Code/.agents/skills"; do \
 		for link in $$dir/*; do \
 			if [ -L "$$link" ]; then \
 				target=$$(readlink -f "$$link" 2>/dev/null || true); \
@@ -122,6 +118,10 @@ sync-skills:
 		done; \
 	done
 	@echo "✔ Sincronización y conciliación de skills completada."
+	@# 5. Binario y skill de Allostasis (perfil work). SKIP_ALLOSTASIS=1 lo omite (sin conexión o sin Go)
+	@if [ "$(PROFILE)" = "work" ] && [ "$(SKIP_ALLOSTASIS)" != "1" ]; then \
+		$(MAKE) --no-print-directory update-allostasis; \
+	fi
 
 sync-binaries:
 	@mkdir -p $$HOME/.local/bin
@@ -193,20 +193,31 @@ sync-binaries:
 	@echo "✔ Sincronización y conciliación de binarios completada."
 
 update-allostasis:
-	@mkdir -p $(dir $(ALLOSTASIS_CACHE))
+	@mkdir -p "$(dir $(ALLOSTASIS_CACHE))"
+	@# La caché es desechable y se alinea con el remoto; si no se puede descargar, falla y se conserva
 	@if [ ! -d "$(ALLOSTASIS_CACHE)/.git" ]; then \
-		echo "⬇ Clonando Allostasis en caché agnóstica ($(ALLOSTASIS_CACHE))..."; \
-		git clone --depth 1 $(ALLOSTASIS_REPO) $(ALLOSTASIS_CACHE) || exit 1; \
+		echo "⬇ Clonando Allostasis en $(ALLOSTASIS_CACHE)..."; \
+		git clone --depth 1 "$(ALLOSTASIS_REPO)" "$(ALLOSTASIS_CACHE)"; \
 	else \
-		echo "⬇ Sincronizando Allostasis desde remoto..."; \
-		git -C $(ALLOSTASIS_CACHE) pull --ff-only 2>/dev/null || ( \
-			echo "⚠ Caché desincronizada, reclonando limpiamente..."; \
-			rm -rf $(ALLOSTASIS_CACHE) && \
-			git clone --depth 1 $(ALLOSTASIS_REPO) $(ALLOSTASIS_CACHE) \
-		) || exit 1; \
-	fi
+		echo "⬇ Actualizando Allostasis desde el remoto..."; \
+		git -C "$(ALLOSTASIS_CACHE)" fetch --depth 1 origin HEAD && \
+		git -C "$(ALLOSTASIS_CACHE)" reset --quiet --hard FETCH_HEAD; \
+	fi || { echo "✖ No se pudo descargar Allostasis (revisa la conexión o borra $(ALLOSTASIS_CACHE))"; exit 1; }
+	@# La skill la escribe el propio CLI en carpetas reales: un enlace heredado se retira antes
+	@for p in "$$HOME/.agents/skills/alo" "$$HOME/.claude/skills/alo"; do \
+		if [ -L "$$p" ]; then rm "$$p"; fi; \
+	done
 	@echo "🔨 Compilando e instalando Allostasis (binario y skill)..."
-	@$(MAKE) -C $(ALLOSTASIS_CACHE) install
+	@$(MAKE) --no-print-directory -C "$(ALLOSTASIS_CACHE)" install
+	@# El espacio ~/Code usa la misma skill instalada
+	@if [ -d "$$HOME/Code/.agents/skills" ]; then \
+		link="$$HOME/Code/.agents/skills/alo"; \
+		if [ -L "$$link" ] || [ ! -e "$$link" ]; then \
+			ln -sfn "$$HOME/.agents/skills/alo" "$$link"; \
+		else \
+			echo "⚠ $$link es una carpeta propia: no se reemplaza"; \
+		fi; \
+	fi
 
 doctor:
 	@python3 $(DOTFILES_DIR)/bin/common/dotfiles-doctor
@@ -225,6 +236,8 @@ help:
 	@echo "  make work         Activa perfil de trabajo (Plane + Omnify) y compila"
 	@echo "  make personal     Activa perfil personal limpio"
 	@echo "  make doctor            Ejecuta dotfiles-doctor para auditar integridad"
+	@echo "  make sync-skills       Concilia skills y, en perfil work, actualiza Allostasis"
 	@echo "  make update-allostasis Descarga/actualiza y compila Allostasis y su skill"
+	@echo "      SKIP_ALLOSTASIS=1  Omite Allostasis en make y sync-skills"
 	@echo "  make install           Ejecuta instalador completo"
 	@echo "  make tools        Instalador + herramientas base (apt, Homebrew, Brewfile)"

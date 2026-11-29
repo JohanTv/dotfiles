@@ -148,7 +148,8 @@ fi
 # 2. Configurar y Compilar Reglas y Skills de Agentes IA (via Makefile)
 # ------------------------------------------------------------------------------
 log_info "Configurando y compilando reglas y skills de Agentes IA..."
-make -C "$DOTFILES_DIR" all
+# Allostasis se instala en el paso 6b: un fallo suyo no debe cortar el resto de la instalación
+make -C "$DOTFILES_DIR" all SKIP_ALLOSTASIS=1
 
 # ------------------------------------------------------------------------------
 # 3. Configurar Servidores MCP (Gestión Bajo Demanda vía mcp-toggle)
@@ -244,12 +245,10 @@ if [[ "$ACTIVE_PROFILE" == "work" && -d "$DOTFILES_DIR/bin/work" ]]; then
     done
 
     # ------------------------------------------------------------------------------
-    # 6b. Garantizar Disponibilidad de Allostasis (alo) en Máquinas Nuevas
+    # 6b. Instalar o actualizar Allostasis (alo) y su skill
     # ------------------------------------------------------------------------------
-    if ! command -v alo >/dev/null 2>&1; then
-        log_info "Instalando Allostasis (alo) y su skill vía repositorio agnóstico..."
-        make -C "$DOTFILES_DIR" update-allostasis || log_warn "No se pudo instalar Allostasis automáticamente."
-    fi
+    log_info "Instalando o actualizando Allostasis (alo) y su skill..."
+    make -C "$DOTFILES_DIR" update-allostasis || log_warn "No se pudo instalar Allostasis; reintenta con 'make update-allostasis'."
 fi
 
 echo ""
