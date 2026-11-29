@@ -22,7 +22,7 @@
 
 set -euo pipefail
 
-VERSION="1.2.1"
+VERSION="1.2.2"
 CHUNK_SIZE=15000  # 15 KB por bloque (límite seguro para búfer OSC 52 de Termius)
 QUEUE_DIR="/tmp/cph_${USER}"
 
@@ -45,10 +45,14 @@ Ejemplos:
 EOF
 }
 
-# Detección de terminales SSH remotos (para escribir directo al PTS de Termius)
+# Detección de terminales interactivos remotos y multiplexores (Termius, Zellij, SSH)
 get_ssh_pts() {
+    # 1. Sesiones directas de OpenSSH
     ps -u "$USER" -o cmd= 2>/dev/null | grep -E '^sshd: .*@pts/[0-9]+' | sed -E 's/.*@(pts\/[0-9]+).*/\/dev\/\1/' || true
     who 2>/dev/null | awk '$2 ~ /^pts\// && $0 ~ /\([0-9a-zA-Z.:-]+\)/ { print "/dev/" $2 }' || true
+
+    # 2. Clientes interactivos de Zellij (crucial para WSL y agentes de IA en subshells)
+    ps -eo tty,args 2>/dev/null | grep '[z]ellij attach' | awk '$1 != "?" {print "/dev/" $1}' || true
 }
 
 # Detección del dispositivo móvil en Tailscale
@@ -80,9 +84,9 @@ send_osc52() {
         targets+=("/dev/tty")
     fi
 
-    # Emitir a cada PTS remoto detectado (llega directo a Termius)
+    # Emitir a cada PTS detectado con timeout de seguridad (evita hang en PTYs bloqueados)
     for target in "${targets[@]}"; do
-        printf "%s" "$osc52_seq" > "$target" 2>/dev/null || true
+        timeout 0.5 bash -c 'printf "%s" "$1" > "$2"' _ "$osc52_seq" "$target" 2>/dev/null || true
     done
 
     # Si stdout es un terminal interactivo y diferente de los ya escritos
