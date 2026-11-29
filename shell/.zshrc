@@ -195,5 +195,5 @@ if [[ -o interactive ]] && [[ -z "$ZELLIJ" ]] && [[ "${ZELLIJ_AUTO_START:-true}"
   fi
 fi
 
-# Perfiles de Claude Code (claude-work, claude-personal, claude-new)
-[[ -f ~/.claude-profiles.zsh ]] && source ~/.claude-profiles.zsh
+# Perfiles de Agentes de IA (claude-new, agy-new, etc.)
+[[ -f ~/.agent-profiles.zsh ]] && source ~/.agent-profiles.zsh

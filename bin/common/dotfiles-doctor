@@ -86,6 +86,7 @@ def build_managed_targets(wsl_active):
         ("Terminal", "~/.config/alacritty", "terminal/alacritty", "always"),
         ("Terminal", "~/.config/zellij", "terminal/zellij", "always"),
         ("Shell", "~/.zshrc", "shell/.zshrc", "always"),
+        ("Shell", "~/.agent-profiles.zsh", "shell/.agent-profiles.zsh", "always"),
         ("Shell", "~/.oh-my-zsh/custom/themes/xxf.zsh-theme", "shell/themes/xxf.zsh-theme", "always"),
         ("Shell", "~/.oh-my-zsh/themes/xxf.zsh-theme", "shell/themes/xxf.zsh-theme", "always"),
         ("Agents Rules", "~/.gemini/GEMINI.md", "agents/rules/dist/active-rules.md", "always"),

@@ -1,5 +1,15 @@
-# Perfiles de Claude Code. `work` vive en ~/.claude; el resto en ~/.claude-<nombre>.
-# Cada perfil expone `claude-<nombre>`; `claude-new <nombre>` crea uno nuevo.
+# Perfiles de Agentes de IA (Claude Code y Antigravity CLI / agy).
+#
+# 1. Claude Code: `work` vive en ~/.claude; el resto en ~/.claude-<nombre>.
+#    - AÍSLA: Login, historial y memoria independientes por perfil.
+#    - COMPARTE: CLAUDE.md, settings.json, keybindings.json, skills y plugins.
+#    - Cada perfil expone `claude-<nombre>`; `claude-new <nombre>` crea uno nuevo.
+#
+# 2. Antigravity CLI (agy): cada perfil es un HOME falso en ~/.agy-<nombre> enfocado en rotación/pool de cuotas:
+#    - AÍSLA: Únicamente el token OAuth de Google (antigravity-oauth-token).
+#    - COMPARTE: Todo el historial, conversaciones, SQLite DB y artefactos brain/ para
+#                poder reanudar sesiones sin interrupciones entre cuentas.
+#    - Cada perfil expone `agy-<nombre>`; `agy-new <nombre>` crea uno nuevo.
 
 # Se comparte desde ~/.claude (enlaces); login, historial y memoria quedan por perfil.
 _CLAUDE_SHARED=(CLAUDE.md settings.json keybindings.json skills plugins)
@@ -26,11 +36,13 @@ _claude_profile_define work
 for _d in ~/.claude-*(/N); do _claude_profile_define ${_d:t:s/.claude-/}; done
 
 # Perfiles de agy (Antigravity CLI). agy no tiene variable de config propia, así que
-# cada perfil es un HOME falso en ~/.agy-<nombre>: login e historial quedan por perfil.
+# cada perfil es un HOME falso en ~/.agy-<nombre> enfocado en rotación/pool de cuotas:
+# - AÍSLA: Únicamente el token OAuth de Google (antigravity-oauth-token).
+# - COMPARTE: Todo el historial, conversaciones, SQLite DB y artefactos brain/ para
+#             poder reanudar sesiones sin interrupciones entre cuentas.
 # `agy-new <nombre>` crea uno; el perfil por defecto sigue siendo `agy`.
 # Se comparte desde el HOME real (enlaces) todo salvo .gemini, y de .gemini solo la config.
 _AGY_SHARED_GEMINI=(GEMINI.md bin config)
-# Conversaciones/historial compartidos entre perfiles; solo el token OAuth queda por perfil.
 _AGY_SHARED_CLI=(settings.json mcp plugin_data conversations brain annotations history.jsonl conversation_summaries.db jetbox_summaries_proto.pb)
 
 _agy_profile_define() {

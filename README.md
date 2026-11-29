@@ -59,6 +59,19 @@ dotfiles/
 
 ---
 
+## 👥 Perfiles Multi-Cuenta de Agentes (`claude-new` y `agy-new`)
+
+El entorno incluye gestión ergonómica de identidades y rotación de cuentas en Zsh ([`shell/.agent-profiles.zsh`](shell/.agent-profiles.zsh)):
+
+* **`claude-new <nombre>` (Aislamiento Total):**
+  - **Uso:** Crea un perfil en `~/.claude-<nombre>` invocable como `claude-<nombre>`.
+  - **Modelo:** Aislamiento completo. Enlaza `CLAUDE.md`, `settings.json`, `skills` y `plugins`, pero mantiene **credenciales de login, memoria e historial de conversaciones 100% independientes** por perfil (ideal para separar trabajo de uso personal).
+* **`agy-new <nombre>` (Pool de Cuotas Antigravity / Gemini CLI):**
+  - **Uso:** Crea un perfil en `~/.agy-<nombre>` invocable como `agy-<nombre>`.
+  - **Modelo:** Rotación de cuotas. **Aísla exclusivamente el token OAuth de Google** (`antigravity-oauth-token`) y **comparte deliberadamente** el historial (`history.jsonl`), las conversaciones (`conversations/`, SQLite `conversation_summaries.db`) y los artefactos de sesión (`brain/`). Esto permite saltar de cuenta para continuar y reanudar la misma conversación (`/resume <ID>`) sin interrupciones cuando se agotan los límites de rate limit.
+
+---
+
 ## 🚀 Instalación Rápida
 
 En cualquier máquina nueva con Ubuntu o WSL (puedes clonarlo en `~/Code/dotfiles`, `~/.dotfiles` o la ruta que prefieras; el instalador y las herramientas son 100% agnósticos):
