@@ -497,12 +497,18 @@ def audit_work_tools(active_profile):
                 results.append({"name": "alo (Allostasis CLI)", "ok": True, "message": f"Instalado en {alo_path}"})
         except Exception:
             results.append({"name": "alo (Allostasis CLI)", "ok": True, "message": f"Instalado en {alo_path}"})
+
+        skill_path = os.path.expanduser("~/.agents/skills/alo/SKILL.md")
+        if os.path.isfile(skill_path):
+            results.append({"name": "alo (Agent Skill)", "ok": True, "message": "Instalada y sincronizada vía CLI (SSOT en Allostasis)"})
+        else:
+            results.append({"name": "alo (Agent Skill)", "ok": False, "message": "Falta SKILL.md en ~/.agents/skills/alo", "fix": "alo skill install"})
     else:
         results.append({
             "name": "alo (Allostasis CLI)",
             "ok": False,
             "message": "No encontrado en PATH",
-            "fix": "go install github.com/JohanTv/allostasis/cmd/alo@main"
+            "fix": "make update-allostasis"
         })
     return results
 

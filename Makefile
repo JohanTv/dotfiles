@@ -14,7 +14,10 @@ PROFILE_RULES := $(DOTFILES_DIR)/agents/rules/src/$(PROFILE).md
 
 IS_WSL := $(shell grep -qiE "(microsoft|wsl)" /proc/version 2>/dev/null && echo true || echo false)
 
-.PHONY: all work personal compile-rules link-rules sync-skills sync-binaries doctor check install tools help
+ALLOSTASIS_REPO ?= https://github.com/JohanTv/allostasis.git
+ALLOSTASIS_CACHE ?= $(HOME)/.cache/dotfiles/build/allostasis
+
+.PHONY: all work personal compile-rules link-rules sync-skills sync-binaries update-allostasis doctor check install tools help
 
 all: compile-rules link-rules sync-skills sync-binaries
 	@echo "✔ Dotfiles sincronizados con perfil activo: [$(PROFILE)] (WSL: $(IS_WSL))"
@@ -75,6 +78,11 @@ sync-skills:
 	fi
 	@# 3. Enlazar skills de trabajo si perfil es work
 	@if [ "$(PROFILE)" = "work" ]; then \
+		if ! command -v alo >/dev/null 2>&1; then \
+			$(MAKE) update-allostasis; \
+		else \
+			alo skill install >/dev/null 2>&1 || true; \
+		fi; \
 		for d in $(DOTFILES_DIR)/agents/skills/work/*; do \
 			if [ -d "$$d" ]; then \
 				base=$$(basename "$$d"); \
@@ -85,6 +93,8 @@ sync-skills:
 				fi; \
 			fi \
 		done \
+	else \
+		rm -rf "$$HOME/.agents/skills/alo" "$$HOME/.claude/skills/alo" 2>/dev/null || true; \
 	fi
 	@# 4. Poda segura: limpiar symlinks obsoletos o inactivos que apunten a dotfiles
 	@for dir in "$$HOME/.agents/skills" "$$HOME/.claude/skills"; do \
@@ -182,6 +192,22 @@ sync-binaries:
 	done
 	@echo "✔ Sincronización y conciliación de binarios completada."
 
+update-allostasis:
+	@mkdir -p $(dir $(ALLOSTASIS_CACHE))
+	@if [ ! -d "$(ALLOSTASIS_CACHE)/.git" ]; then \
+		echo "⬇ Clonando Allostasis en caché agnóstica ($(ALLOSTASIS_CACHE))..."; \
+		git clone --depth 1 $(ALLOSTASIS_REPO) $(ALLOSTASIS_CACHE) || exit 1; \
+	else \
+		echo "⬇ Sincronizando Allostasis desde remoto..."; \
+		git -C $(ALLOSTASIS_CACHE) pull --ff-only 2>/dev/null || ( \
+			echo "⚠ Caché desincronizada, reclonando limpiamente..."; \
+			rm -rf $(ALLOSTASIS_CACHE) && \
+			git clone --depth 1 $(ALLOSTASIS_REPO) $(ALLOSTASIS_CACHE) \
+		) || exit 1; \
+	fi
+	@echo "🔨 Compilando e instalando Allostasis (binario y skill)..."
+	@$(MAKE) -C $(ALLOSTASIS_CACHE) install
+
 doctor:
 	@python3 $(DOTFILES_DIR)/bin/common/dotfiles-doctor
 
@@ -198,6 +224,7 @@ help:
 	@echo "  make              Compila perfil activo ($(PROFILE)) y concilia symlinks"
 	@echo "  make work         Activa perfil de trabajo (Plane + Omnify) y compila"
 	@echo "  make personal     Activa perfil personal limpio"
-	@echo "  make doctor       Ejecuta dotfiles-doctor para auditar integridad"
-	@echo "  make install      Ejecuta instalador completo"
+	@echo "  make doctor            Ejecuta dotfiles-doctor para auditar integridad"
+	@echo "  make update-allostasis Descarga/actualiza y compila Allostasis y su skill"
+	@echo "  make install           Ejecuta instalador completo"
 	@echo "  make tools        Instalador + herramientas base (apt, Homebrew, Brewfile)"
