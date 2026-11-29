@@ -1,0 +1,309 @@
+#!/usr/bin/env bash
+# ==============================================================================
+# cliphone / cph — Portapapeles remoto bidireccional para móvil (Termius + Tailscale)
+#
+# Envía texto directamente al portapapeles de tu celular usando secuencias ANSI OSC 52
+# a través del canal SSH activo de Termius (incluso dentro de Zellij/tmux o invocado
+# por agentes de IA en subshells).
+#
+# Características:
+#   - Detección automática de tamaño: si el texto supera 15 KB, lo divide
+#     automáticamente en bloques limpios (por líneas) para evitar que Termius lo trunque.
+#   - Cola no bloqueante: copia el Bloque 1 inmediatamente y encola el resto.
+#   - Avanzar de bloque: escribe 'cph n' o dile 'siguiente' al agente.
+#   - Envío de archivos vía Taildrop (Tailscale) con -f / --file.
+#
+# Aliases recomendados:
+#   cph        (3 letras, ergonómico para teclado táctil en celular)
+#   cphone     (fácil de recordar, sin guiones)
+#   copy-phone (nombre original)
+#   cliphone   (nombre canónico)
+# ==============================================================================
+
+set -euo pipefail
+
+VERSION="1.2.1"
+CHUNK_SIZE=15000  # 15 KB por bloque (límite seguro para búfer OSC 52 de Termius)
+QUEUE_DIR="/tmp/cph_${USER}"
+
+show_help() {
+    cat <<'EOF'
+Uso:
+  cph [TEXTO | ARCHIVO]       Copia texto (si es grande, copia el bloque 1 y encola el resto)
+  cph n | next                Copia el siguiente bloque en cola al portapapeles
+  cph status                  Muestra el estado de la cola de bloques
+  cph clear                   Limpia la cola pendiente
+  cph -f <ruta>               Envía un archivo completo a tu celular vía Taildrop (Tailscale)
+  cph -q, --quiet             Modo silencioso
+  cph -h, --help              Muestra esta ayuda
+
+Ejemplos:
+  cph "token_secreto"         Copia directa al celular
+  cph informe_largo.md        Divide en bloques automáticamente y copia el bloque 1
+  cph n                       Avanza y copia el siguiente bloque
+  git diff | cph              Divide y copia automáticamente la salida
+EOF
+}
+
+# Detección de terminales SSH remotos (para escribir directo al PTS de Termius)
+get_ssh_pts() {
+    ps -u "$USER" -o cmd= 2>/dev/null | grep -E '^sshd: .*@pts/[0-9]+' | sed -E 's/.*@(pts\/[0-9]+).*/\/dev\/\1/' || true
+    who 2>/dev/null | awk '$2 ~ /^pts\// && $0 ~ /\([0-9a-zA-Z.:-]+\)/ { print "/dev/" $2 }' || true
+}
+
+# Detección del dispositivo móvil en Tailscale
+get_tailscale_phone() {
+    if command -v tailscale >/dev/null 2>&1; then
+        tailscale status 2>/dev/null | awk '$0 ~ /(android|phone|ios|mobile)/ { print $2; exit }' || true
+    fi
+}
+
+# Envía una carga Base64 como secuencia OSC 52 a los destinos activos
+send_osc52() {
+    local payload="$1"
+    local b64
+    b64="$(printf "%s" "$payload" | base64 | tr -d '\r\n')"
+    local osc52_seq
+    osc52_seq="$(printf '\033]52;c;%s\a' "$b64")"
+
+    local current_tty
+    current_tty="$(tty 2>/dev/null || true)"
+
+    # Recolectar destinos únicos
+    local targets=()
+    while IFS= read -r p; do
+        [[ -n "$p" && -w "$p" ]] && targets+=("$p")
+    done < <(get_ssh_pts | sort -u)
+
+    # Si no se detectaron PTS SSH remotos y /dev/tty está disponible, usarlo
+    if [[ ${#targets[@]} -eq 0 && -w /dev/tty ]]; then
+        targets+=("/dev/tty")
+    fi
+
+    # Emitir a cada PTS remoto detectado (llega directo a Termius)
+    for target in "${targets[@]}"; do
+        printf "%s" "$osc52_seq" > "$target" 2>/dev/null || true
+    done
+
+    # Si stdout es un terminal interactivo y diferente de los ya escritos
+    if [[ -t 1 && "$current_tty" != "not a tty" && " ${targets[*]} " != *" $current_tty "* ]]; then
+        printf "%s" "$osc52_seq" 2>/dev/null || true
+    fi
+
+    # Sincronización secundaria con portapapeles local de escritorio (X11 / Wayland)
+    if [[ -n "${DISPLAY:-}" ]] && command -v xclip >/dev/null 2>&1; then
+        printf "%s" "$payload" | xclip -selection clipboard 2>/dev/null || true
+    elif [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v wl-copy >/dev/null 2>&1; then
+        printf "%s" "$payload" | wl-copy 2>/dev/null || true
+    fi
+}
+
+clear_queue() {
+    rm -rf "$QUEUE_DIR"
+}
+
+get_queue_status() {
+    if [[ ! -d "$QUEUE_DIR" || ! -f "$QUEUE_DIR/meta" ]]; then
+        echo "none"
+        return
+    fi
+    # shellcheck disable=SC1091
+    source "$QUEUE_DIR/meta"
+    echo "$CURRENT_IDX $TOTAL_CHUNKS"
+}
+
+QUIET=0
+TAILDROP_FILE=""
+
+# Subcomandos de gestión de cola: n, next, status, clear
+if [[ $# -eq 1 ]]; then
+    case "$1" in
+        n|next)
+            STATUS="$(get_queue_status)"
+            if [[ "$STATUS" == "none" ]]; then
+                echo "Aviso: No hay bloques pendientes en la cola." >&2
+                exit 0
+            fi
+            read -r CURR TOTAL <<< "$STATUS"
+            NEXT_IDX=$(( CURR + 1 ))
+            if [[ $NEXT_IDX -gt $TOTAL ]]; then
+                echo "✓ Ya se copiaron todos los bloques ($TOTAL/$TOTAL). Cola completada." >&2
+                clear_queue
+                exit 0
+            fi
+            CHUNK_FILE="$QUEUE_DIR/chunk_${NEXT_IDX}"
+            if [[ ! -f "$CHUNK_FILE" ]]; then
+                echo "Error: Falta el archivo del bloque $NEXT_IDX." >&2
+                clear_queue
+                exit 1
+            fi
+            CONTENT="$(cat "$CHUNK_FILE")"
+            BYTES=$(printf "%s" "$CONTENT" | wc -c | tr -d ' ')
+            send_osc52 "$CONTENT"
+            echo "CURRENT_IDX=$NEXT_IDX" > "$QUEUE_DIR/meta"
+            echo "TOTAL_CHUNKS=$TOTAL" >> "$QUEUE_DIR/meta"
+            REMAINING=$(( TOTAL - NEXT_IDX ))
+            if [[ $REMAINING -eq 0 ]]; then
+                echo "[$NEXT_IDX/$TOTAL] ✓ Último bloque copiado al celular ($BYTES bytes). ¡Completado!" >&2
+                clear_queue
+            else
+                echo "[$NEXT_IDX/$TOTAL] ✓ Bloque $NEXT_IDX copiado al celular ($BYTES bytes). Quedan $REMAINING pendiente(s)." >&2
+                echo "👉 Pégalo y ejecuta 'cph n' (o dile al agente 'siguiente') para el siguiente bloque." >&2
+            fi
+            exit 0
+            ;;
+        status)
+            STATUS="$(get_queue_status)"
+            if [[ "$STATUS" == "none" ]]; then
+                echo "Cola vacía (sin bloques pendientes)."
+            else
+                read -r CURR TOTAL <<< "$STATUS"
+                echo "Cola activa: bloque actual $CURR de $TOTAL. Pendientes: $(( TOTAL - CURR ))."
+            fi
+            exit 0
+            ;;
+        clear)
+            clear_queue
+            echo "✓ Cola de bloques limpiada."
+            exit 0
+            ;;
+    esac
+fi
+
+# Parseo de opciones estándar
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -h|--help)
+            show_help
+            exit 0
+            ;;
+        -v|--version)
+            echo "cliphone v$VERSION"
+            exit 0
+            ;;
+        -q|--quiet)
+            QUIET=1
+            shift
+            ;;
+        -f|--file)
+            if [[ $# -lt 2 ]]; then
+                echo "Error: Falta especificar la ruta del archivo tras -f/--file" >&2
+                exit 1
+            fi
+            TAILDROP_FILE="$2"
+            shift 2
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+# Envío directo de archivo vía Taildrop
+if [[ -n "$TAILDROP_FILE" ]]; then
+    if [[ ! -f "$TAILDROP_FILE" ]]; then
+        echo "Error: El archivo '$TAILDROP_FILE' no existe." >&2
+        exit 1
+    fi
+    PHONE_NODE="$(get_tailscale_phone)"
+    if [[ -z "$PHONE_NODE" ]]; then
+        echo "Error: No se detectó ningún dispositivo móvil en 'tailscale status'." >&2
+        exit 1
+    fi
+    if [[ $QUIET -eq 0 ]]; then
+        echo "→ Enviando '$TAILDROP_FILE' a $PHONE_NODE vía Taildrop..." >&2
+    fi
+    tailscale file cp "$TAILDROP_FILE" "${PHONE_NODE}:"
+    if [[ $QUIET -eq 0 ]]; then
+        echo "✓ Archivo enviado con éxito a $PHONE_NODE." >&2
+    fi
+    exit 0
+fi
+
+# Lectura de payload
+PAYLOAD=""
+if [[ $# -gt 0 ]]; then
+    if [[ $# -eq 1 && -f "$1" ]]; then
+        PAYLOAD="$(cat "$1")"
+    else
+        PAYLOAD="$*"
+    fi
+else
+    if [[ ! -t 0 ]]; then
+        PAYLOAD="$(cat)"
+    else
+        show_help >&2
+        exit 1
+    fi
+fi
+
+if [[ -z "$PAYLOAD" ]]; then
+    if [[ $QUIET -eq 0 ]]; then
+        echo "Aviso: Contenido vacío, nada que copiar." >&2
+    fi
+    exit 0
+fi
+
+TOTAL_BYTES=$(printf "%s" "$PAYLOAD" | wc -c | tr -d ' ')
+
+# Caso 1: El texto cabe en un solo bloque seguro (<= CHUNK_SIZE)
+if [[ $TOTAL_BYTES -le $CHUNK_SIZE ]]; then
+    clear_queue
+    send_osc52 "$PAYLOAD"
+    if [[ $QUIET -eq 0 ]]; then
+        echo "✓ Copiado al celular ($TOTAL_BYTES bytes)" >&2
+    fi
+    exit 0
+fi
+
+# Caso 2: El texto es grande (> CHUNK_SIZE).
+# Se divide en bloques respetando saltos de línea para no romper párrafos ni código.
+clear_queue
+mkdir -p "$QUEUE_DIR"
+
+python3 -c '
+import sys
+
+chunk_size = int(sys.argv[1])
+queue_dir = sys.argv[2]
+text = sys.stdin.read()
+
+lines = text.splitlines(keepends=True)
+chunks = []
+current = []
+current_len = 0
+
+for line in lines:
+    line_bytes = len(line.encode("utf-8"))
+    if current_len + line_bytes > chunk_size and current:
+        chunks.append("".join(current))
+        current = [line]
+        current_len = line_bytes
+    else:
+        current.append(line)
+        current_len += line_bytes
+
+if current:
+    chunks.append("".join(current))
+
+for i, chunk in enumerate(chunks, 1):
+    with open(f"{queue_dir}/chunk_{i}", "w", encoding="utf-8") as f:
+        f.write(chunk)
+
+with open(f"{queue_dir}/meta", "w", encoding="utf-8") as f:
+    f.write(f"CURRENT_IDX=1\nTOTAL_CHUNKS={len(chunks)}\n")
+' "$CHUNK_SIZE" "$QUEUE_DIR" <<< "$PAYLOAD"
+
+# shellcheck disable=SC1091
+source "$QUEUE_DIR/meta"
+
+# Enviar el Bloque 1 inmediatamente al portapapeles
+CHUNK_1="$(cat "$QUEUE_DIR/chunk_1")"
+CHUNK_1_BYTES=$(printf "%s" "$CHUNK_1" | wc -c | tr -d ' ')
+send_osc52 "$CHUNK_1"
+
+if [[ $QUIET -eq 0 ]]; then
+    echo "📋 Texto extenso ($TOTAL_BYTES bytes) dividido automáticamente en $TOTAL_CHUNKS bloques." >&2
+    echo "[1/$TOTAL_CHUNKS] ✓ Bloque 1 copiado al portapapeles ($CHUNK_1_BYTES bytes)." >&2
+    echo "👉 Pégalo y ejecuta 'cph n' (o dile al agente 'siguiente') para copiar el Bloque 2." >&2
+fi
