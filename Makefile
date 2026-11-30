@@ -54,7 +54,8 @@ link-rules: compile-rules
 	@ln -sf $(ACTIVE_RULES) $$HOME/.claude/CLAUDE.md
 	@ln -sf $(ACTIVE_RULES) $$HOME/.config/opencode/AGENTS.md
 	@ln -sf $(DOTFILES_DIR)/agents/config/gemini-skills.json $$HOME/.gemini/config/skills.json
-	@echo "✔ Symlinks de agentes y manifest de skills actualizados"
+	@ln -sf $(DOTFILES_DIR)/shell/.agent-profiles.zsh $$HOME/.agent-profiles.zsh
+	@echo "✔ Symlinks de agentes, perfiles y manifest de skills actualizados"
 
 sync-skills:
 	@mkdir -p $$HOME/.agents/skills $$HOME/.claude/skills

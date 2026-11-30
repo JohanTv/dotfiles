@@ -182,7 +182,7 @@ nvm() {
 export PATH="$HOME/.local/bin:$PATH"
 
 # Antigravity CLI auto-approve permissions
-alias agy="agy --dangerously-skip-permissions"
+# alias agy="agy --dangerously-skip-permissions"
 
 # Cargar secretos y configuraciones locales privadas si existen
 [[ -f "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"

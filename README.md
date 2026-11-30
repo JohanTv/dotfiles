@@ -68,7 +68,10 @@ El entorno incluye gestión ergonómica de identidades y rotación de cuentas en
   - **Modelo:** Rotación de cuotas. **Aísla exclusivamente las credenciales de login** (`.credentials.json` y `.claude.json`) y **comparte todo el contexto de trabajo**: sesiones activas por proyecto (`projects/`), historial (`history.jsonl`), memoria (`session-env/`), `CLAUDE.md`, `settings.json`, `skills` y `plugins`. Si agotas el límite de 5 horas en una cuenta, abres `claude-<nombre>` en el mismo repo y continúas la conversación en el mismo punto exacto.
 * **`agy-new <nombre>` (Pool de Cuotas Antigravity / Gemini CLI):**
   - **Uso:** Crea un perfil en `~/.agy-<nombre>` invocable como `agy-<nombre>`.
-  - **Modelo:** Rotación de cuotas. **Aísla exclusivamente el token OAuth de Google** (`antigravity-oauth-token`) y **comparte deliberadamente** el historial (`history.jsonl`), las conversaciones (`conversations/`, SQLite `conversation_summaries.db`) y los artefactos de sesión (`brain/`). Esto permite saltar de cuenta para continuar y reanudar la misma conversación (`/resume <ID>`) sin interrupciones cuando se agotan los límites de rate limit.
+  - **Compatibilidad:** Linux Nativo (Ubuntu, Arch, Fedora) y WSL. *(En macOS no aplica debido a que el CLI interactúa directamente con Apple Keychain mediante el Security Framework).*
+  - **Modelo:** Rotación de cuotas. **Aísla exclusivamente las credenciales OAuth** (neutralizando la conexión D-Bus al Keyring global de GNOME para forzar almacenamiento por archivo local en el perfil) y el ámbito XDG (`~/.config/antigravity`), disponiendo de un script puente `xdg-open` para abrir la autenticación en el navegador activo (Zen, Chrome, Firefox o Windows en WSL) sin colisión de procesos.
+  - **Contexto compartido:** Comparte deliberadamente todo el trabajo: historial (`history.jsonl`), conversaciones (`conversations/`), base de datos SQLite (`conversation_summaries.db`), artefactos (`brain/`), reglas (`GEMINI.md`) y extensiones/mcp.
+  - **Nota de concurrencia:** El pool está diseñado para rotación sucesiva de cuentas o sesiones independientes concurrentes; dos terminales no deben ejecutar `/resume <ID>` sobre el mismo ID de conversación simultáneamente para evitar carreras de escritura en disco.
 
 ---
 
