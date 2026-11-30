@@ -44,6 +44,7 @@ _CLAUDE_SHARED=(
   paste-cache
   cache
   shell-snapshots
+  jobs
 )
 
 _claude_profile_define() {
